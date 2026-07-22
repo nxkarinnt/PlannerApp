@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>สมุดบันทึกนักอ่าน — Study Planner & Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500&family=Work+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+  <div class="app">
+
+    <header class="hero">
+      <div class="hero-text">
+        <p class="eyebrow">Study Planner & Tracker</p>
+        <h1>สมุดบันทึกนักอ่าน</h1>
+        <p class="hero-sub">กรอกวิชา จำนวนบท และเวลาที่ใช้อ่าน แล้วดูความเร็วเฉลี่ยต่อบทของคุณ ทุกบันทึกจะถูกเก็บไว้ให้อัตโนมัติ</p>
+        <div class="stat-row" id="statRow">
+          <div class="stat"><span class="num" id="statTime">0 นาที</span><span class="label">เวลารวม</span></div>
+          <div class="stat"><span class="num" id="statChapters">0</span><span class="label">บทที่อ่านแล้ว</span></div>
+          <div class="stat"><span class="num" id="statPace">—</span><span class="label">ความเร็วเฉลี่ย/บท</span></div>
+        </div>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>บันทึกการอ่านวันนี้</h2>
+      <p class="card-sub">กรอกให้ครบทั้ง 3 ช่อง แล้วกดบันทึก ระบบจะคำนวณความเร็วเฉลี่ยต่อบทให้ทันที</p>
+      <form id="entryForm" novalidate>
+        <div class="form-grid">
+          <div class="full">
+            <label for="subjectInput">ชื่อวิชา</label>
+            <input type="text" id="subjectInput" list="subjectList" placeholder="เช่น แคลคูลัส, ประวัติศาสตร์" autocomplete="off">
+            <datalist id="subjectList"></datalist>
+          </div>
+          <div>
+            <label for="chaptersInput">จำนวนบท</label>
+            <input type="number" id="chaptersInput" min="0" step="1" placeholder="0">
+          </div>
+          <div>
+            <label for="hoursInput">ชั่วโมง</label>
+            <input type="number" id="hoursInput" min="0" step="1" placeholder="0">
+          </div>
+          <div>
+            <label for="minutesInput">นาที</label>
+            <input type="number" id="minutesInput" min="0" max="59" step="1" placeholder="0">
+          </div>
+          <div>
+            <button type="submit" class="btn-primary">บันทึก</button>
+          </div>
+        </div>
+        <p class="form-error" id="formError" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>ประวัติการอ่าน</h2>
+      <p class="card-sub">เรียงจากล่าสุดไปเก่าสุด</p>
+      <ul class="history-list" id="historyList"></ul>
+    </section>
+
+    <section class="card">
+      <h2>สรุปแยกตามวิชา</h2>
+      <p class="card-sub">เปรียบเทียบเวลารวมและความเร็วเฉลี่ยของแต่ละวิชา</p>
+      <div class="breakdown-list" id="breakdownList"></div>
+    </section>
+
+    <section class="card">
+      <h2>เช็คลิสต์</h2>
+      <p class="card-sub">สามารถเพิ่มงานที่จะต้องทำได้</p>
+      <div class="ticket">
+
+      <div class="meta-row">
+        <span id="today-date"></span>
+        <span id="ticket-count">งานลำดับที่ 000</span>
+      </div>
+
+      <div class="add-row">
+        <input type="text" id="task-input" placeholder="พิมพ์งานที่ต้องทำ แล้วกด Enter" maxlength="200" />
+        <button id="add-btn" type="button">เพิ่ม</button>
+      </div>
+
+      <div class="section-label">งานที่ยังไม่เสร็จ</div>
+      <ul class="list" id="active-list"></ul>
+      <p class="empty" id="active-empty" style="display:none;">ไม่มีงานค้าง — พักหายใจได้เลย</p>
+
+      <div class="toggle-row">
+       <span class="label" id="completed-heading">งานที่เสร็จแล้ว (0)</span>
+        <label class="switch" aria-label="ซ่อนงานที่เสร็จแล้ว">
+          <input type="checkbox" id="hide-toggle">
+          <span class="track"></span>
+        </label>
+      </div>
+
+      <div class="completed-block" id="completed-block">
+        <ul class="list" id="completed-list"></ul>
+      </div>
+
+      <footer class="tally">
+        <span id="remaining-tally">เหลือ 0 งาน</span>
+        <span id="done-tally">เสร็จแล้ว 0 งาน</span>
+      </footer>
+    </div>
+    </section>
+
+    <div class="app-footer">
+      <span>ข้อมูลจะถูกบันทึกให้อัตโนมัติ และยังอยู่เมื่อคุณเปิดใช้งานอีกครั้ง</span>
+      <button class="reset-btn" id="resetBtn" type="button">ล้างข้อมูลทั้งหมด</button>
+    </div>
+
+  </div>
+
+  <div id="toast"></div>
+
+<script src="script.js"></script>
+</body>
+</html>

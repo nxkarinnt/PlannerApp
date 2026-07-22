@@ -1,0 +1,355 @@
+(function(){
+  const STORAGE_KEY = 'study_entries_v1';
+  let entries = [];
+  let resetArmed = false;
+  let resetTimer = null;
+
+  const formEl = document.getElementById('entryForm');
+  const subjectInput = document.getElementById('subjectInput');
+  const chaptersInput = document.getElementById('chaptersInput');
+  const hoursInput = document.getElementById('hoursInput');
+  const minutesInput = document.getElementById('minutesInput');
+  const formError = document.getElementById('formError');
+  const subjectList = document.getElementById('subjectList');
+  const historyList = document.getElementById('historyList');
+  const breakdownList = document.getElementById('breakdownList');
+  const statTime = document.getElementById('statTime');
+  const statChapters = document.getElementById('statChapters');
+  const statPace = document.getElementById('statPace');
+  const resetBtn = document.getElementById('resetBtn');
+  const toast = document.getElementById('toast');
+
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove('show'), 2400);
+  }
+
+  function formatMinutes(mins){
+    if (mins < 60) return `${Math.round(mins * 10) / 10} นาที`;
+    const h = Math.floor(mins / 60);
+    const m = Math.round(mins % 60);
+    return `${h} ชม. ${m} นาที`;
+  }
+
+  function formatDate(ts){
+    try{
+      return new Date(ts).toLocaleDateString('th-TH', { day:'numeric', month:'short', year:'numeric' });
+    }catch(e){ return ''; }
+  }
+
+  async function loadEntries(){
+    try{
+      const res = await window.storage.get(STORAGE_KEY, false);
+      entries = (res && res.value) ? JSON.parse(res.value) : [];
+    }catch(e){
+      entries = [];
+    }
+    render();
+  }
+
+  async function persist(){
+    try{
+      const result = await window.storage.set(STORAGE_KEY, JSON.stringify(entries), false);
+      if(!result){ showToast('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง'); }
+    }catch(e){
+      showToast('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง');
+    }
+  }
+
+  function computeStats(){
+    const totalMinutes = entries.reduce((s,e) => s + e.totalMinutes, 0);
+    const totalChapters = entries.reduce((s,e) => s + e.chapters, 0);
+    const avgPace = totalChapters > 0 ? totalMinutes / totalChapters : null;
+    return { totalMinutes, totalChapters, avgPace };
+  }
+
+  function computeBreakdown(){
+    const map = new Map();
+    entries.forEach(e => {
+      const cur = map.get(e.subject) || { subject: e.subject, minutes: 0, chapters: 0 };
+      cur.minutes += e.totalMinutes;
+      cur.chapters += e.chapters;
+      map.set(e.subject, cur);
+    });
+    const rows = Array.from(map.values()).map(r => ({
+      ...r,
+      avg: r.chapters > 0 ? r.minutes / r.chapters : 0
+    }));
+    rows.sort((a,b) => b.minutes - a.minutes);
+    return rows;
+  }
+
+  function render(){
+    // stats
+    const { totalMinutes, totalChapters, avgPace } = computeStats();
+    statTime.textContent = totalMinutes > 0 ? formatMinutes(totalMinutes) : '0 นาที';
+    statChapters.textContent = String(totalChapters);
+    statPace.textContent = avgPace !== null ? `${(Math.round(avgPace*10)/10)} นาที` : '—';
+
+    // subject datalist
+    const subjects = Array.from(new Set(entries.map(e => e.subject)));
+    subjectList.innerHTML = subjects.map(s => `<option value="${escapeHtml(s)}"></option>`).join('');
+
+    // history
+    if(entries.length === 0){
+      historyList.innerHTML = `<li class="empty-state">ยังไม่มีบันทึกการอ่าน เริ่มต้นด้วยการกรอกฟอร์มด้านบน 🌱</li>`;
+    }else{
+      const sorted = [...entries].sort((a,b) => b.timestamp - a.timestamp);
+      historyList.innerHTML = sorted.map(e => `
+        <li class="entry-row" data-id="${e.id}">
+          <div class="entry-main">
+            <span class="subject-tag">${escapeHtml(e.subject)}</span>
+            <span class="entry-detail"><b>${e.chapters}</b> บท · <b>${formatMinutes(e.totalMinutes)}</b></span>
+          </div>
+          <div class="entry-right">
+            <span class="pace-badge">${(Math.round(e.avgPerChapter*10)/10)} นาที/บท</span>
+            <span class="entry-date">${formatDate(e.timestamp)}</span>
+            <button class="delete-btn" type="button" data-delete="${e.id}" aria-label="ลบรายการวิชา ${escapeHtml(e.subject)}">✕</button>
+          </div>
+        </li>
+      `).join('');
+    }
+
+    // breakdown
+    const rows = computeBreakdown();
+    if(rows.length === 0){
+      breakdownList.innerHTML = `<div class="empty-state">ยังไม่มีข้อมูลให้สรุป บันทึกการอ่านสักรายการก่อนนะ</div>`;
+    }else{
+      const maxMinutes = Math.max(...rows.map(r => r.minutes), 1);
+      breakdownList.innerHTML = rows.map(r => `
+        <div class="breakdown-row">
+          <div class="top-line">
+            <span class="subject-name">${escapeHtml(r.subject)}</span>
+            <span class="subject-meta">${formatMinutes(r.minutes)} · เฉลี่ย ${(Math.round(r.avg*10)/10)} นาที/บท</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.max((r.minutes / maxMinutes) * 100, 4)}%"></div></div>
+        </div>
+      `).join('');
+    }
+  }
+
+  function escapeHtml(str){
+    return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  formEl.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const subject = subjectInput.value.trim();
+    const chapters = parseFloat(chaptersInput.value);
+    const hours = parseFloat(hoursInput.value) || 0;
+    const minutes = parseFloat(minutesInput.value) || 0;
+    const totalMinutes = hours * 60 + minutes;
+
+    if(!subject){
+      formError.textContent = 'กรุณากรอกชื่อวิชา';
+      subjectInput.focus();
+      return;
+    }
+    if(!chapters || chapters <= 0){
+      formError.textContent = 'กรุณากรอกจำนวนบทที่มากกว่า 0';
+      chaptersInput.focus();
+      return;
+    }
+    if(!totalMinutes || totalMinutes <= 0){
+      formError.textContent = 'กรุณากรอกเวลาที่ใช้อ่านให้มากกว่า 0';
+      hoursInput.focus();
+      return;
+    }
+    formError.textContent = '';
+
+    const entry = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2,8)}`,
+      subject,
+      chapters,
+      totalMinutes,
+      avgPerChapter: totalMinutes / chapters,
+      timestamp: Date.now()
+    };
+
+    entries.push(entry);
+    render();
+    await persist();
+    showToast(`บันทึก "${subject}" แล้ว`);
+
+    formEl.reset();
+    subjectInput.focus();
+  });
+
+  historyList.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-delete]');
+    if(!btn) return;
+    const id = btn.getAttribute('data-delete');
+    entries = entries.filter(e => e.id !== id);
+    render();
+    await persist();
+    showToast('ลบรายการแล้ว');
+  });
+
+  resetBtn.addEventListener('click', async () => {
+    if(!resetArmed){
+      resetArmed = true;
+      resetBtn.textContent = 'กดอีกครั้งเพื่อยืนยันการล้างข้อมูล';
+      resetTimer = setTimeout(() => {
+        resetArmed = false;
+        resetBtn.textContent = 'ล้างข้อมูลทั้งหมด';
+      }, 3000);
+      return;
+    }
+    clearTimeout(resetTimer);
+    resetArmed = false;
+    resetBtn.textContent = 'ล้างข้อมูลทั้งหมด';
+    entries = [];
+    render();
+    await persist();
+    showToast('ล้างข้อมูลทั้งหมดแล้ว');
+  });
+
+  loadEntries();
+})();
+
+(function () {
+  const TASKS_KEY = 'checklist_tasks_v1';
+  let tasks = []; // {id, text, done, createdAt}
+  let nextId = 1;
+  let hideCompleted = false;
+
+  const activeList = document.getElementById('active-list');
+  const completedList = document.getElementById('completed-list');
+  const completedBlock = document.getElementById('completed-block');
+  const activeEmpty = document.getElementById('active-empty');
+  const completedHeading = document.getElementById('completed-heading');
+  const remainingTally = document.getElementById('remaining-tally');
+  const doneTally = document.getElementById('done-tally');
+  const ticketCount = document.getElementById('ticket-count');
+  const input = document.getElementById('task-input');
+  const addBtn = document.getElementById('add-btn');
+  const hideToggle = document.getElementById('hide-toggle');
+  const todayDate = document.getElementById('today-date');
+
+  const dateFmt = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+  const timeFmt = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit' });
+  todayDate.textContent = dateFmt.format(new Date());
+
+  function pad3(n) { return String(n).padStart(3, '0'); }
+
+  async function loadTasks(){
+    try{
+      const res = await window.storage.get(TASKS_KEY, false);
+      const saved = (res && res.value) ? JSON.parse(res.value) : null;
+      if(saved){
+        tasks = saved.tasks.map(t => ({ ...t, createdAt: new Date(t.createdAt) }));
+        nextId = saved.nextId || (tasks.reduce((m,t) => Math.max(m, t.id), 0) + 1);
+      }
+    }catch(e){
+      tasks = [];
+    }
+    render();
+  }
+
+  async function persistTasks(){
+    try{
+      await window.storage.set(TASKS_KEY, JSON.stringify({ tasks, nextId }), false);
+    }catch(e){
+      // silently ignore; checklist still works in-session
+    }
+  }
+
+  function addTask(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    tasks.push({ id: nextId++, text: trimmed, done: false, createdAt: new Date() });
+    input.value = '';
+    render();
+    persistTasks();
+  }
+
+  function toggleTask(id) {
+    const t = tasks.find(t => t.id === id);
+    if (!t) return;
+    t.done = !t.done;
+    render();
+    persistTasks();
+  }
+
+  function removeTask(id) {
+    tasks = tasks.filter(t => t.id !== id);
+    render();
+    persistTasks();
+  }
+
+  function makeItem(task) {
+    const li = document.createElement('li');
+    li.className = 'task' + (task.done ? ' done' : '');
+
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = '#' + pad3(task.id);
+    li.appendChild(num);
+
+    const punch = document.createElement('button');
+    punch.type = 'button';
+    punch.className = 'punch';
+    punch.setAttribute('aria-label', task.done ? 'ทำเครื่องหมายว่ายังไม่เสร็จ' : 'ทำเครื่องหมายว่าเสร็จแล้ว');
+    punch.addEventListener('click', () => toggleTask(task.id));
+    li.appendChild(punch);
+
+    const body = document.createElement('div');
+    body.className = 'body';
+
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = task.text;
+    body.appendChild(text);
+
+    if (!task.done) {
+      const time = document.createElement('div');
+      time.className = 'time';
+      time.textContent = 'เพิ่มเมื่อ ' + timeFmt.format(task.createdAt);
+      body.appendChild(time);
+    }
+
+    li.appendChild(body);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove';
+    remove.setAttribute('aria-label', 'ลบงานนี้');
+    remove.textContent = '✕';
+    remove.addEventListener('click', () => removeTask(task.id));
+    li.appendChild(remove);
+
+    return li;
+  }
+
+  function render() {
+    const active = tasks.filter(t => !t.done);
+    const completed = tasks.filter(t => t.done);
+
+    activeList.innerHTML = '';
+    active.forEach(t => activeList.appendChild(makeItem(t)));
+    activeEmpty.style.display = active.length ? 'none' : 'block';
+
+    completedList.innerHTML = '';
+    completed.slice().reverse().forEach(t => completedList.appendChild(makeItem(t)));
+
+    completedHeading.textContent = 'งานที่เสร็จแล้ว (' + completed.length + ')';
+    completedBlock.style.display = hideCompleted ? 'none' : 'block';
+
+    remainingTally.textContent = 'เหลือ ' + active.length + ' งาน';
+    doneTally.textContent = 'เสร็จแล้ว ' + completed.length + ' งาน';
+    ticketCount.textContent = 'งานลำดับที่ ' + pad3(nextId - 1);
+  }
+
+  addBtn.addEventListener('click', () => addTask(input.value));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') addTask(input.value);
+  });
+  hideToggle.addEventListener('change', (e) => {
+    hideCompleted = e.target.checked;
+    render();
+  });
+
+  loadTasks();
+})();
