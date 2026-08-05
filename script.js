@@ -1,3 +1,11 @@
+const SUPABASE_URL = "https://hjfvbldkvzmkzcyqoped.supabase.co/";
+const SUPABASE_KEY = "sb_publishable_H2uFycaT8g1d4B5s6uUBiA_KHszGqff";
+
+const supabaseClient = supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
 (function(){
   const STORAGE_KEY = 'study_entries_v1';
   let entries = [];
