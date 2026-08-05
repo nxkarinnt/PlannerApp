@@ -62,11 +62,26 @@ const supabaseClient = supabase.createClient(
   // --- CHANGED (Step 3): persist() now inserts a single new entry into
   // Supabase ("study_logs" table) instead of overwriting the whole array
   // in local storage. Input reading + calculations above/below are untouched.
+  //
+  // NOTE on schema mapping: the study_logs table has its own `id` (int8,
+  // auto-generated) and `created_at` (timestamptz, defaults to now()), so we
+  // do NOT send our local string id / timestamp fields — Postgres fills
+  // those in itself. `totalMinutes` in our entry object maps to the table's
+  // `minutes` column. Adjust the field names below if your table's actual
+  // columns differ (e.g. if you add an avg_per_chapter column).
   async function persist(entry){
+    const row = {
+      subject: entry.subject,
+      chapters: entry.chapters,
+      minutes: entry.totalMinutes
+      // add other columns here if you create them in the table,
+      // e.g. avg_per_chapter: entry.avgPerChapter
+    };
+
     try{
       const { error } = await supabaseClient
         .from("study_logs")
-        .insert([entry]);
+        .insert([row]);
 
       if(error){
         console.error(error);
