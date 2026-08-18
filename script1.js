@@ -47,15 +47,35 @@ const supabaseClient = supabase.createClient(
     }catch(e){ return ''; }
   }
 
+  // --- CHANGED (Step 4): loadEntries() now reads from Supabase ("study_logs"
+  // table) using select("*") + order("created_at", { ascending: false })
+  // instead of local storage. Supabase's row shape (subject, chapters,
+  // minutes, created_at, id) is mapped back into the local entry shape
+  // (subject, chapters, totalMinutes, avgPerChapter, timestamp, id) so the
+  // rest of the app (render, computeStats, computeBreakdown) needs no changes.
   async function loadEntries(){
-    // NOTE: reading is still local storage for now (unchanged from before).
-    // A future step should switch this to supabaseClient.from('study_logs').select()
-    try{
-      const res = await window.storage.get(STORAGE_KEY, false);
-      entries = (res && res.value) ? JSON.parse(res.value) : [];
-    }catch(e){
+    const { data, error } = await supabaseClient
+      .from("study_logs")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if(error){
+      console.error(error);
+      showToast('โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง');
       entries = [];
+      render();
+      return;
     }
+
+    entries = (data || []).map(row => ({
+      id: row.id,
+      subject: row.subject,
+      chapters: row.chapters,
+      totalMinutes: row.minutes,
+      avgPerChapter: row.chapters > 0 ? row.minutes / row.chapters : 0,
+      timestamp: row.created_at ? new Date(row.created_at).getTime() : Date.now()
+    }));
+
     render();
   }
 
