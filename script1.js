@@ -269,9 +269,10 @@ const supabaseClient = supabase.createClient(
 })();
 
 (function () {
-  const TASKS_KEY = 'checklist_tasks_v1';
+  // CHANGED: checklist now persists to Supabase table "checklist_tasks"
+  // (columns: id int8 PK, text text, done bool default false,
+  // created_at timestamptz default now()) instead of window.storage.
   let tasks = []; // {id, text, done, createdAt}
-  let nextId = 1;
   let hideCompleted = false;
 
   const activeList = document.getElementById('active-list');
@@ -293,49 +294,94 @@ const supabaseClient = supabase.createClient(
 
   function pad3(n) { return String(n).padStart(3, '0'); }
 
+  // Load all rows, oldest first, so the on-screen order/numbering stays stable.
   async function loadTasks(){
-    try{
-      const res = await window.storage.get(TASKS_KEY, false);
-      const saved = (res && res.value) ? JSON.parse(res.value) : null;
-      if(saved){
-        tasks = saved.tasks.map(t => ({ ...t, createdAt: new Date(t.createdAt) }));
-        nextId = saved.nextId || (tasks.reduce((m,t) => Math.max(m, t.id), 0) + 1);
-      }
-    }catch(e){
+    const { data, error } = await supabaseClient
+      .from('checklist_tasks')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if(error){
+      console.error(error);
+      showToast('โหลดเช็คลิสต์ไม่สำเร็จ กรุณาลองอีกครั้ง');
       tasks = [];
+      render();
+      return;
     }
+
+    tasks = (data || []).map(row => ({
+      id: row.id,
+      text: row.text,
+      done: row.done,
+      createdAt: row.created_at ? new Date(row.created_at) : new Date()
+    }));
     render();
   }
 
-  async function persistTasks(){
-    try{
-      await window.storage.set(TASKS_KEY, JSON.stringify({ tasks, nextId }), false);
-    }catch(e){
-      // silently ignore; checklist still works in-session
-    }
-  }
-
-  function addTask(text) {
+  // Insert into Supabase, then use the row it hands back (with its real id
+  // and created_at) so the UI stays in sync with the database.
+  async function addTask(text) {
     const trimmed = text.trim();
     if (!trimmed) return;
-    tasks.push({ id: nextId++, text: trimmed, done: false, createdAt: new Date() });
     input.value = '';
+
+    const { data, error } = await supabaseClient
+      .from('checklist_tasks')
+      .insert([{ text: trimmed, done: false }])
+      .select()
+      .single();
+
+    if(error){
+      console.error(error);
+      showToast('เพิ่มงานไม่สำเร็จ กรุณาลองอีกครั้ง');
+      return;
+    }
+
+    tasks.push({
+      id: data.id,
+      text: data.text,
+      done: data.done,
+      createdAt: data.created_at ? new Date(data.created_at) : new Date()
+    });
     render();
-    persistTasks();
   }
 
-  function toggleTask(id) {
+  // Optimistic UI update, then write the flip to Supabase.
+  async function toggleTask(id) {
     const t = tasks.find(t => t.id === id);
     if (!t) return;
     t.done = !t.done;
     render();
-    persistTasks();
+
+    const { error } = await supabaseClient
+      .from('checklist_tasks')
+      .update({ done: t.done })
+      .eq('id', id);
+
+    if(error){
+      console.error(error);
+      showToast('อัปเดตสถานะไม่สำเร็จ');
+      t.done = !t.done; // revert
+      render();
+    }
   }
 
-  function removeTask(id) {
+  async function removeTask(id) {
+    const prevTasks = tasks;
     tasks = tasks.filter(t => t.id !== id);
     render();
-    persistTasks();
+
+    const { error } = await supabaseClient
+      .from('checklist_tasks')
+      .delete()
+      .eq('id', id);
+
+    if(error){
+      console.error(error);
+      showToast('ลบงานไม่สำเร็จ');
+      tasks = prevTasks; // revert
+      render();
+    }
   }
 
   function makeItem(task) {
@@ -398,7 +444,7 @@ const supabaseClient = supabase.createClient(
 
     remainingTally.textContent = 'เหลือ ' + active.length + ' งาน';
     doneTally.textContent = 'เสร็จแล้ว ' + completed.length + ' งาน';
-    ticketCount.textContent = 'งานลำดับที่ ' + pad3(nextId - 1);
+    ticketCount.textContent = 'งานทั้งหมด ' + pad3(tasks.length) + ' รายการ';
   }
 
   addBtn.addEventListener('click', () => addTask(input.value));
